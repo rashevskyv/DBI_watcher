@@ -55,6 +55,8 @@ DEFAULT_STATE_FILE = Path("state.json")
 DEFAULT_LANG_MAP_FILE = Path("languages.json")
 DEFAULT_OUTPUT_DIR = Path("output")
 GITHUB_RELEASES_API = "https://api.github.com/repos/rashevskyv/DBIPatcher/releases/latest"
+# DBIPatcher keeps the full name of every language it ships; a code added there shows up here by name.
+PATCHER_LANGUAGES_URL = "https://raw.githubusercontent.com/rashevskyv/DBIPatcher/master/data/languages.json"
 
 
 def load_json(path: Path) -> dict:
@@ -62,6 +64,23 @@ def load_json(path: Path) -> dict:
         return {}
     with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def fetch_patcher_languages() -> dict[str, str]:
+    """Language names from DBIPatcher; empty if they cannot be fetched."""
+    try:
+        response = requests.get(PATCHER_LANGUAGES_URL, timeout=30)
+        response.raise_for_status()
+        data = response.json()
+    except (requests.RequestException, ValueError) as err:
+        print(f"Could not fetch language names from DBIPatcher: {err}", file=sys.stderr)
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and v}
+
+
+def merge_language_names(remote: dict[str, str], local: dict[str, str]) -> dict[str, str]:
+    """DBIPatcher names fill in new codes; the local file wins for codes it lists."""
+    return {**remote, **local}
 
 
 def save_json(path: Path, payload: dict) -> None:
@@ -216,7 +235,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    lang_map = load_json(args.languages)
+    lang_map = merge_language_names(fetch_patcher_languages(), load_json(args.languages))
     if not lang_map:
         print(f"Language mapping file is empty or missing: {args.languages}", file=sys.stderr)
         return 1
